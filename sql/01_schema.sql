@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS demografia (
     codigo_ibge INTEGER PRIMARY KEY,
     ano INTEGER NOT NULL,
     populacao INTEGER NOT NULL CHECK (populacao > 0),
-    area REAL NOT NULL CHECK (area > 0),
+    area_km2 REAL NOT NULL CHECK (area_km2 > 0),
     FOREIGN KEY (codigo_ibge) REFERENCES municipios(codigo_ibge)
 );
 
