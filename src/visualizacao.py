@@ -1,23 +1,21 @@
 import json
+import math
+import os
 import sqlite3
 
 import pandas as pd
 import plotly.express as px
 
-# --- Carregar os dados da view ---
+# Carregar os dados da view
 conn = sqlite3.connect("data/processed/geomarketing.db")
 df = pd.read_sql_query("SELECT * FROM vw_panoramarj", conn)
 conn.close()
 
-# Medianas usadas como referência da análise (e dos quadrantes, a seguir)
-vab_per = df["vab_per_capita"].median()
-unidades_10k = df["unidades_por_10k_hab"].median()
-
-# --- Carregar a malha municipal do IBGE ---
+# Carregar a malha municipal do IBGE
 with open("data/raw/malha_rj_municipios.geojson", encoding="utf-8") as f:
     geojson = json.load(f)
 
-# --- Validar a ligação entre tabela e malha ---
+# Validar a ligação entre tabela e malha
 # No banco o código é número; na malha, texto. Converter antes de cruzar.
 df["codigo_ibge"] = df["codigo_ibge"].astype(str)
 
@@ -33,8 +31,20 @@ assert len(df) == 92, "O número de municípios não é 92"
 # As métricas que entram nos gráficos não podem ter buracos.
 assert df["unidades_por_10k_hab"].isna().sum() == 0, "Há nulos em unidades_por_10k_hab"
 assert df["vab_per_capita"].isna().sum() == 0, "Há nulos em vab_per_capita"
+# O eixo X do scatter é logarítmico: valor zero ou negativo sumiria do
+# gráfico em silêncio, sem erro.
+assert (df["vab_per_capita"] > 0).all(), "Há vab_per_capita menor ou igual a zero"
+assert df["pib_per_capita"].isna().sum() == 0, "Há nulos em pib_per_capita"
+assert df["densidade_populacional"].isna().sum() == 0, "Há nulos em densidade_populacional"
+assert df["populacao"].isna().sum() == 0, "Há nulos em populacao"
+assert df["unidades_locais"].isna().sum() == 0, "Há nulos em unidades_locais"
 
-# --- Mapa coroplético da oferta ---
+# Medianas entre os 92 municípios (cada um pesando igual), calculadas só
+# depois das validações: são as linhas de corte dos quadrantes.
+mediana_vab = df["vab_per_capita"].median()
+mediana_oferta = df["unidades_por_10k_hab"].median()
+
+# Mapa coroplético da oferta
 fig = px.choropleth_map(
     df,
     title="Oferta formal de esporte, recreação e lazer por município — RJ",
@@ -45,11 +55,12 @@ fig = px.choropleth_map(
     hover_name="nome_municipio",
     hover_data={
         "codigo_ibge": False,
+        "unidades_por_10k_hab": ":.2f",
         "unidades_locais": True,
-        "populacao": True,
-        "vab_per_capita": True,
-        "densidade_populacional": True,
-        "pib_per_capita": True,
+        "populacao": ":,",
+        "vab_per_capita": ":,.0f",
+        "densidade_populacional": ":.1f",
+        "pib_per_capita": ":,.0f",
     },
     map_style="carto-positron",
     zoom=6,
@@ -64,4 +75,98 @@ fig = px.choropleth_map(
     },
 )
 
+# A pasta de saída pode não existir num clone limpo sem os HTMLs versionados.
+os.makedirs("outputs", exist_ok=True)
+
 fig.write_html("outputs/mapa_oferta_rj.html", include_plotlyjs="cdn")
+
+# Classificar os municípios nos quadrantes
+# Alto é maior ou igual à mediana; baixo é menor que a mediana.
+def classificar(linha):
+    if linha["vab_per_capita"] >= mediana_vab and linha["unidades_por_10k_hab"] < mediana_oferta:
+        return "Serviços altos, oferta baixa"
+    elif linha["vab_per_capita"] >= mediana_vab and linha["unidades_por_10k_hab"] >= mediana_oferta:
+        return "Serviços altos, oferta alta"
+    elif linha["vab_per_capita"] < mediana_vab and linha["unidades_por_10k_hab"] < mediana_oferta:
+        return "Serviços baixos, oferta baixa"
+    else:
+        return "Serviços baixos, oferta alta"
+
+
+df["quadrante"] = df.apply(classificar, axis=1)
+
+# Scatter de quadrantes: serviços x oferta
+# Eixo X em log porque o VAB vai de ~4 mil a ~111 mil: em escala linear,
+# três quartos dos municípios embolariam no primeiro sexto do gráfico.
+fig_quadrantes = px.scatter(
+    df,
+    x="vab_per_capita",
+    y="unidades_por_10k_hab",
+    color="quadrante",
+    color_discrete_map={
+        "Serviços altos, oferta baixa": "#d62728",
+        "Serviços altos, oferta alta": "#4c78a8",
+        "Serviços baixos, oferta baixa": "#bab0ac",
+        "Serviços baixos, oferta alta": "#9ecae1",
+    },
+    category_orders={
+        "quadrante": [
+            "Serviços altos, oferta baixa",
+            "Serviços altos, oferta alta",
+            "Serviços baixos, oferta alta",
+            "Serviços baixos, oferta baixa",
+        ]
+    },
+    log_x=True,
+    hover_name="nome_municipio",
+    hover_data={
+        "quadrante": False,
+        "vab_per_capita": ":,.0f",
+        "unidades_por_10k_hab": ":.2f",
+        "unidades_locais": True,
+        "populacao": ":,",
+        "densidade_populacional": ":.1f",
+        "pib_per_capita": ":,.0f",
+    },
+    labels={
+        "vab_per_capita": "VAB de serviços per capita (R$, escala log)",
+        "unidades_por_10k_hab": "Unidades por 10 mil hab.",
+        "quadrante": "Quadrante",
+        "unidades_locais": "Unidades locais",
+        "populacao": "População (2022)",
+        "densidade_populacional": "Densidade (hab/km²)",
+        "pib_per_capita": "PIB per capita total — contraste (R$)",
+    },
+    title="Dinamismo de serviços × oferta de esporte e lazer — municípios do RJ",
+    template="plotly_white",
+)
+
+# Linhas de corte nas medianas. A anotação da vertical vai separada porque
+# em eixo logarítmico o Plotly espera a coordenada X já em log10.
+fig_quadrantes.add_vline(x=mediana_vab, line_dash="dash")
+fig_quadrantes.add_annotation(
+    x=math.log10(mediana_vab),
+    y=1.02,
+    yref="paper",
+    text=f"Mediana: R$ {mediana_vab:,.0f}",
+    showarrow=False,
+    xanchor="left",
+)
+fig_quadrantes.add_hline(
+    y=mediana_oferta,
+    line_dash="dash",
+    annotation_position="top right",
+    annotation_text=f"Mediana: {mediana_oferta:.2f}",
+)
+
+# Marcos legíveis no eixo log: sem isso o Plotly rotula 20 mil como "2".
+fig_quadrantes.update_xaxes(
+    tickvals=[5000, 10000, 20000, 50000, 100000],
+    ticktext=["5k", "10k", "20k", "50k", "100k"],
+)
+
+fig_quadrantes.update_traces(
+    marker=dict(size=10, opacity=0.85, line=dict(width=0.5, color="white"))
+)
+
+fig_quadrantes.write_html("outputs/quadrantes_rj.html", include_plotlyjs="cdn")
