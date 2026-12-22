@@ -170,3 +170,65 @@ fig_quadrantes.update_traces(
 )
 
 fig_quadrantes.write_html("outputs/quadrantes_rj.html", include_plotlyjs="cdn")
+
+# Barras empilhadas: composição do PIB per capita nos maiores descolamentos
+# O restante é indústria, extrativa, agropecuária e impostos líquidos sobre
+# produtos — não é royalties, e é por isso que o PIB total não serve como
+# medida do mercado local de serviços.
+df["diferenca_pib_vab"] = df["pib_per_capita"] - df["vab_per_capita"]
+assert (df["pib_per_capita"] >= df["vab_per_capita"]).all(), "Há município com PIB per capita menor que o VAB de serviços"
+df["pct_fora_servicos"] = df["diferenca_pib_vab"] / df["pib_per_capita"]
+
+top15_diferenca = (
+    df.nlargest(15, "diferenca_pib_vab")[["nome_municipio", "pib_per_capita", "vab_per_capita", "diferenca_pib_vab", "pct_fora_servicos", "populacao"]]
+    .sort_values("diferenca_pib_vab")
+)
+
+top15_diferenca = top15_diferenca.rename(columns={
+    "vab_per_capita": "VAB de serviços",
+    "diferenca_pib_vab": "Fora de serviços (indústria, extrativa, agro e impostos)",
+    "pib_per_capita": "PIB per capita total (R$)",
+    "pct_fora_servicos": "% fora de serviços",
+    "populacao": "População (2022)",
+})
+
+fig_barras = px.bar(
+    top15_diferenca,
+    x=["VAB de serviços", "Fora de serviços (indústria, extrativa, agro e impostos)"],
+    y="nome_municipio",
+    orientation="h",
+    hover_name="nome_municipio",
+    title=(
+        "PIB per capita: serviços × restante — 15 maiores descolamentos no RJ"
+        f"<br><sup>Ordenado pela diferença (PIB − VAB de serviços) · "
+        f"mediana de serviços per capita nos 92 mun.: R$ {mediana_vab:,.0f}</sup>"
+    ),
+    template="plotly_white",
+    color_discrete_map={
+        "VAB de serviços": "#4c78a8",
+        "Fora de serviços (indústria, extrativa, agro e impostos)": "#d97706",
+    },
+    hover_data={
+        "nome_municipio": False,
+        "PIB per capita total (R$)": ":,.0f",
+        "% fora de serviços": ":.1%",
+        "População (2022)": ":,",
+    },
+    labels={
+        "value": "R$ per capita",
+        "nome_municipio": "",
+        "variable": "Parcela",
+    },
+)
+
+# Formata o valor da parcela no hover, que o Plotly deixaria com decimais.
+for trace in fig_barras.data:
+    trace.hovertemplate = trace.hovertemplate.replace("%{x}", "%{x:,.0f}")
+
+# Legenda horizontal embaixo: o rótulo longo à direita espremeria as barras.
+fig_barras.update_layout(
+    yaxis_title="",
+    legend=dict(orientation="h", yanchor="top", y=-0.18, xanchor="left", x=0, title_text=""),
+)
+
+fig_barras.write_html("outputs/barras_rj.html", include_plotlyjs="cdn")
