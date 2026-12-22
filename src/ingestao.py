@@ -121,36 +121,31 @@ def main():
     pasta_processados = BASE_DIR / "data/processed"
     pasta_processados.mkdir(parents=True, exist_ok=True)
     caminho_db = pasta_processados / "geomarketing.db"
-    caminho_temp = pasta_processados / "geomarketing.db.tmp"
 
-    if caminho_temp.exists():
-        caminho_temp.unlink()
+    # Banco local e regenerável: se existir um anterior, apaga e recria do zero.
+    if caminho_db.exists():
+        caminho_db.unlink()
 
-    try:
-        with sqlite3.connect(caminho_temp) as conn:
-            conn.execute("PRAGMA foreign_keys = ON;")
+    conn = sqlite3.connect(caminho_db)
+    conn.execute("PRAGMA foreign_keys = ON;")
 
-            schema = (BASE_DIR / "sql/01_schema.sql").read_text(encoding="utf-8")
-            conn.executescript(schema)
+    schema = (BASE_DIR / "sql/01_schema.sql").read_text(encoding="utf-8")
+    conn.executescript(schema)
 
-            df_municipios.to_sql(
-                "municipios", conn, if_exists="append", index=False
-            )
-            df_demografia.to_sql(
-                "demografia", conn, if_exists="append", index=False
-            )
-            df_economia.to_sql(
-                "economia", conn, if_exists="append", index=False
-            )
-            df_oferta_esporte.to_sql(
-                "oferta_esporte", conn, if_exists="append", index=False
-            )
+    df_municipios.to_sql(
+        "municipios", conn, if_exists="append", index=False
+    )
+    df_demografia.to_sql(
+        "demografia", conn, if_exists="append", index=False
+    )
+    df_economia.to_sql(
+        "economia", conn, if_exists="append", index=False
+    )
+    df_oferta_esporte.to_sql(
+        "oferta_esporte", conn, if_exists="append", index=False
+    )
 
-        caminho_temp.replace(caminho_db)
-    except Exception:
-        if caminho_temp.exists():
-            caminho_temp.unlink()
-        raise
+    conn.close()
 
     print(f"Banco gerado em {caminho_db.relative_to(BASE_DIR)}")
     print(f"Municípios carregados: {len(df_municipios)}")
