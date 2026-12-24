@@ -1,18 +1,21 @@
 import json
 import math
-import os
 import sqlite3
+from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
 
+BASE_DIR = Path(__file__).resolve().parents[1]
+OUTPUTS_DIR = BASE_DIR / "outputs"
+
 # Carregar os dados da view
-conn = sqlite3.connect("data/processed/geomarketing.db")
+conn = sqlite3.connect(BASE_DIR / "data" / "processed" / "geomarketing.db")
 df = pd.read_sql_query("SELECT * FROM vw_panoramarj", conn)
 conn.close()
 
 # Carregar a malha municipal do IBGE
-with open("data/raw/malha_rj_municipios.geojson", encoding="utf-8") as f:
+with open(BASE_DIR / "data" / "raw" / "malha_rj_municipios.geojson", encoding="utf-8") as f:
     geojson = json.load(f)
 
 # Validar a ligação entre tabela e malha
@@ -63,8 +66,8 @@ fig = px.choropleth_map(
         "pib_per_capita": ":,.0f",
     },
     map_style="carto-positron",
-    zoom=6,
-    center={"lat": -22.2, "lon": -42.7},
+    zoom=7.2,
+    center={"lat": -22.05, "lon": -42.9},
     labels={
         "unidades_por_10k_hab": "Unidades por 10 mil hab.",
         "unidades_locais": "Unidades locais",
@@ -76,9 +79,23 @@ fig = px.choropleth_map(
 )
 
 # A pasta de saída pode não existir num clone limpo sem os HTMLs versionados.
-os.makedirs("outputs", exist_ok=True)
+OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
-fig.write_html("outputs/mapa_oferta_rj.html", include_plotlyjs="cdn")
+# O config fixa formato, tamanho e escala do PNG do botão de câmera, para
+# as imagens do README saírem sempre iguais, sem depender da janela.
+fig.write_html(
+    OUTPUTS_DIR / "mapa_oferta_rj.html",
+    include_plotlyjs="cdn",
+    config={
+        "toImageButtonOptions": {
+            "format": "png",
+            "filename": "mapa_oferta_rj",
+            "width": 1200,
+            "height": 800,
+            "scale": 2,
+        }
+    },
+)
 
 # Classificar os municípios nos quadrantes
 # Alto é maior ou igual à mediana; baixo é menor que a mediana.
@@ -169,7 +186,19 @@ fig_quadrantes.update_traces(
     marker=dict(size=10, opacity=0.85, line=dict(width=0.5, color="white"))
 )
 
-fig_quadrantes.write_html("outputs/quadrantes_rj.html", include_plotlyjs="cdn")
+fig_quadrantes.write_html(
+    OUTPUTS_DIR / "quadrantes_rj.html",
+    include_plotlyjs="cdn",
+    config={
+        "toImageButtonOptions": {
+            "format": "png",
+            "filename": "quadrantes_rj",
+            "width": 1200,
+            "height": 750,
+            "scale": 2,
+        }
+    },
+)
 
 # Barras empilhadas: composição do PIB per capita nos maiores descolamentos
 # O restante é indústria, extrativa, agropecuária e impostos líquidos sobre
@@ -231,4 +260,16 @@ fig_barras.update_layout(
     legend=dict(orientation="h", yanchor="top", y=-0.18, xanchor="left", x=0, title_text=""),
 )
 
-fig_barras.write_html("outputs/barras_rj.html", include_plotlyjs="cdn")
+fig_barras.write_html(
+    OUTPUTS_DIR / "barras_rj.html",
+    include_plotlyjs="cdn",
+    config={
+        "toImageButtonOptions": {
+            "format": "png",
+            "filename": "barras_rj",
+            "width": 1200,
+            "height": 800,
+            "scale": 2,
+        }
+    },
+)
